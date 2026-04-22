@@ -1,0 +1,98 @@
+name: Build HomeFlow APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build & Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v4
+
+      - name: ☕ Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: 🦋 Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.19.0'
+          channel: 'stable'
+          cache: true
+
+      - name: 📦 Get Flutter dependencies
+        run: flutter pub get
+
+      - name: 🔍 Analyze code
+        run: flutter analyze --no-fatal-infos
+        continue-on-error: true
+
+      - name: 🏗️ Build Release APK
+        run: flutter build apk --release --split-per-abi
+
+      - name: 🏗️ Build Fat APK (all architectures)
+        run: flutter build apk --release
+
+      - name: 📋 List build outputs
+        run: ls -la build/app/outputs/flutter-apk/
+
+      - name: ✏️ Rename APK to HomeFlow
+        run: |
+          cd build/app/outputs/flutter-apk/
+          if [ -f "app-release.apk" ]; then
+            cp app-release.apk HomeFlow.apk
+          fi
+          ls -la
+
+      - name: 📤 Upload APK as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomeFlow-APK
+          path: |
+            build/app/outputs/flutter-apk/HomeFlow.apk
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          retention-days: 30
+
+      - name: 🏷️ Create Release Tag
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        id: create_release
+        uses: actions/create-release@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: v${{ github.run_number }}
+          release_name: HomeFlow v${{ github.run_number }}
+          body: |
+            ## 🏠 HomeFlow - Gestión del Hogar
+            
+            ### ✅ Novedades en este build
+            - Build automático desde GitHub Actions
+            - APK nombrado HomeFlow.apk
+            
+            ### 📱 Instalación
+            1. Descarga `HomeFlow.apk`
+            2. Activa "Instalar aplicaciones desconocidas" en tu Android
+            3. Instala el APK
+          draft: false
+          prerelease: false
+
+      - name: 📎 Upload Release APK
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          upload_url: ${{ steps.create_release.outputs.upload_url }}
+          asset_path: build/app/outputs/flutter-apk/HomeFlow.apk
+          asset_name: HomeFlow.apk
+          asset_content_type: application/vnd.android.package-archive
